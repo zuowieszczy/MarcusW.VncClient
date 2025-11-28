@@ -234,8 +234,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
                 return;
             }
 
-            // Request next incremental update
-            _context.MessageSender.EnqueueMessage(new FramebufferUpdateRequestMessage(true, wholeScreenRectangle));
+            // Use centralized throttled request - respects FramebufferUpdateDelay from ConnectParameters
+            _context.MessageSender.EnqueueFramebufferUpdateRequest(wholeScreenRectangle, incremental: true);
         }
 
         private void VisualizeRectangle(IFramebufferReference targetFramebuffer, in Rectangle rectangle, Color color)
