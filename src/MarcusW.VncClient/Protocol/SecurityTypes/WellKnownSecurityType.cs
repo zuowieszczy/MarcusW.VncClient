@@ -13,8 +13,7 @@ namespace MarcusW.VncClient.Protocol.SecurityTypes
         VncAuthentication = 2,
         RA2 = 5,
         RA2ne = 6,
-        RA2_256 = 129,
-        RA2ne_256 = 130,
+        RA2TwoStep = 13,
         Tight = 16,
         UltraVNC = 17,
         TLS = 18,
@@ -24,7 +23,12 @@ namespace MarcusW.VncClient.Protocol.SecurityTypes
         XVP = 22,
         SecureTunnel = 23,
         IntegratedSSH = 24,
+        DiffieHellman = 30,
         UltraVNCMSLogonI = 112,
-        UltraVNCMSLogonII = 113
+        UltraVNCMSLogonII = 113,
+        MSLogonII = 113,
+        RA2_256 = 129,
+        RA2ne_256 = 130,
+        RA2TwoStep_256 = 133
     }
 }
