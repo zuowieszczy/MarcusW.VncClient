@@ -265,12 +265,15 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             await stream.WriteAsync(payload, 0, payload.Length, cancellationToken).ConfigureAwait(false);
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
 
-            // Read 1-byte authentication result
-            byte[] resultBuf = await ReadExactAsync(stream, 1, cancellationToken).ConfigureAwait(false);
+            // Read 4-byte SecurityResult (U32) per RFB specification
+            byte[] resultBuf = await ReadExactAsync(stream, 4, cancellationToken).ConfigureAwait(false);
+            uint result = (uint)IPAddress.NetworkToHostOrder(BitConverter.ToInt32(resultBuf, 0));
 
             ITransport transport = new SSLTransport(stream);
-            if (resultBuf[0] == 0)
+            if (result == 0)
+            {
                 return new AuthenticationResult(transport, false);
+            }
             else
                 throw new InvalidOperationException("VeNCrypt Plain authentication failed.");
         }
