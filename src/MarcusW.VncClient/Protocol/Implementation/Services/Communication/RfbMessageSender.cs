@@ -89,7 +89,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             TMessageType messageType = GetAndCheckMessageType<TMessageType>();
 
             // Add message to queue
-            _queue.Writer.TryWrite(new QueueItem(message, messageType));
+            if (!_queue.Writer.TryWrite(new QueueItem(message, messageType)))
+                throw new ObjectDisposedException(nameof(RfbMessageSender), "The send queue has been completed because the send loop stopped or failed.");
         }
 
         /// <inheritdoc />
@@ -223,7 +224,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             var completionSource = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             // Add message to queue
-            _queue.Writer.TryWrite(new QueueItem(message, messageType, completionSource));
+            if (!_queue.Writer.TryWrite(new QueueItem(message, messageType, completionSource)))
+                throw new ObjectDisposedException(nameof(RfbMessageSender), "The send queue has been completed because the send loop stopped or failed.");
 
             return completionSource.Task;
         }
