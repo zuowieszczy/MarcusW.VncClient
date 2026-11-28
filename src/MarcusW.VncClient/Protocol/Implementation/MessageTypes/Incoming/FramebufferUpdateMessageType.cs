@@ -100,7 +100,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
 
                 if (numberOfRectangles > 0)
                 {
-                    _stopwatch?.Restart();
+                    _stopwatch.Restart();
 
                     // Get the current render target (can be null)
                     IRenderTarget? renderTarget = _context.Connection.RenderTarget;
@@ -195,6 +195,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
                     _logger.LogDebug("Received and rendered/processed {rectangles} rectangles in {milliseconds}ms. Please note that debug builds are way less optimized.",
                         rectanglesRead, _stopwatch.ElapsedMilliseconds);
                 }
+            }
             }
 
             // Always request the next framebuffer update, even when the server sent 0 rectangles.

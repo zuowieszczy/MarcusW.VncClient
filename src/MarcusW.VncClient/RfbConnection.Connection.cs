@@ -58,6 +58,8 @@ namespace MarcusW.VncClient
                 context.MessageReceiver = ProtocolImplementation.CreateMessageReceiver(context);
                 context.MessageSender = ProtocolImplementation.CreateMessageSender(context);
                 context.MessageSender.EnqueueInitialMessages(cancellationToken);
+                if (Parameters.PostInitializationDelay > TimeSpan.Zero)
+                    await Task.Delay(Parameters.PostInitializationDelay, cancellationToken).ConfigureAwait(false);
                 context.MessageReceiver.StartReceiveLoop();
                 context.MessageSender.StartSendLoop();
             }

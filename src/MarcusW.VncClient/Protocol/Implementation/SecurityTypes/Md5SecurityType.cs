@@ -53,7 +53,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
                 .ProvideAuthenticationInputAsync(_context.Connection, this, new PasswordAuthenticationInputRequest()).ConfigureAwait(false);
 
             // Calculate MD5 hash response
-            ReadOnlyMemory<byte> response = CreateMd5Response(challengeBytes, input.Password);
+            byte[] response = CreateMd5Response(challengeBytes, input.Password);
 
             // Send the response to the server (MD5 hash is 16 bytes)
             await transport.Stream.WriteAsync(response, cancellationToken).ConfigureAwait(false);
@@ -70,7 +70,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         /// <param name="challenge">The challenge received from the server.</param>
         /// <param name="password">The password provided by the user.</param>
         /// <returns>The MD5 hash response to send to the server.</returns>
-        private static ReadOnlyMemory<byte> CreateMd5Response(ReadOnlyMemory<byte> challenge, string password)
+        private static byte[] CreateMd5Response(ReadOnlyMemory<byte> challenge, string password)
         {
             if (string.IsNullOrEmpty(password))
                 password = string.Empty;

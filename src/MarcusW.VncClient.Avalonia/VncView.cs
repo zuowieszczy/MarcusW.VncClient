@@ -98,6 +98,11 @@ namespace MarcusW.VncClient.Avalonia
         /// <summary>
         /// Gets or sets the view only mode
         /// </summary>
+        /// <remarks>
+        /// This setting only affects input handled by this <see cref="VncView"/>.
+        /// It does not prevent calls made directly on <see cref="Connection"/>; callers must enforce
+        /// view-only behavior themselves when using the <see cref="RfbConnection"/> directly.
+        /// </remarks>
         public bool ViewOnly
         {
             get => _viewOnly;

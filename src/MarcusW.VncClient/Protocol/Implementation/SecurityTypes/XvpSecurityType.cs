@@ -46,7 +46,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // XVP authentication is similar to VNC authentication but with additional context
             // Step 1: Read challenge from server (16 bytes, same as VNC auth)
-            ReadOnlyMemory<byte> challengeBytes = await transport.Stream.ReadAllAsync(16, cancellationToken).ConfigureAwait(false);
+            byte[] challengeBytes = (await transport.Stream.ReadAllAsync(16, cancellationToken).ConfigureAwait(false)).ToArray();
 
             // Step 2: Get credentials from authentication handler
             // XVP typically requires username and password
@@ -55,7 +55,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // Step 3: Create XVP-style response
             // XVP uses a combination of username and password in the challenge response
-            ReadOnlyMemory<byte> response = CreateXvpResponse(challengeBytes, input.Username, input.Password);
+            byte[] response = CreateXvpResponse(challengeBytes, input.Username, input.Password);
 
             // Step 4: Send response to server
             await transport.Stream.WriteAsync(response, cancellationToken).ConfigureAwait(false);
@@ -74,7 +74,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         /// <param name="username">The username for authentication.</param>
         /// <param name="password">The password for authentication.</param>
         /// <returns>The authentication response to send to the server.</returns>
-        private static ReadOnlyMemory<byte> CreateXvpResponse(ReadOnlyMemory<byte> challenge, string username, string password)
+        private static byte[] CreateXvpResponse(byte[] challenge, string username, string password)
         {
             // XVP authentication combines username and password into a single credential string
             // Format: "username:password" or sometimes just password if username is empty
@@ -115,7 +115,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // Encrypt challenge
             var response = new byte[16];
-            encryptor.TransformBlock(challenge.ToArray(), 0, challenge.Length, response, 0);
+            encryptor.TransformBlock(challenge, 0, challenge.Length, response, 0);
 
             // Clear sensitive data
             Array.Clear(key, 0, key.Length);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -258,12 +259,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
                         messageType.WriteToTransport(message, transport, cancellationToken);
                         queueItem.CompletionSource?.SetResult(null);
 
-                        // Add small delay after SetEncodings to allow server to process
-                        // Note: FramebufferUpdateRequest throttling is now handled by EnqueueFramebufferUpdateRequest
-                        if (messageType.Name == "SetEncodings")
-                        {
-                            Thread.Sleep(100);
-                        }
+                        if (message is SetEncodingsMessage && _context.Connection.Parameters.PostSetEncodingsDelay > TimeSpan.Zero)
+                            await Task.Delay(_context.Connection.Parameters.PostSetEncodingsDelay, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
