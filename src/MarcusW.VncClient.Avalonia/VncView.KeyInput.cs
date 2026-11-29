@@ -111,7 +111,15 @@ namespace MarcusW.VncClient.Avalonia
                 return;
 
             if (!connection.SendClipboardText(text))
+            {
                 connection.LoggerFactory.CreateLogger<VncView>().LogDebug("Clipboard text could not be queued because the connection is no longer available.");
+                return;
+            }
+
+            // ClientCutText updates the remote clipboard. Send V as well so the remote
+            // application executes the paste shortcut; the modifier was forwarded by OnKeyDown.
+            if (connection.EnqueueMessage(new KeyEventMessage(true, KeySymbol.v)))
+                connection.EnqueueMessage(new KeyEventMessage(false, KeySymbol.v));
         }
 
         /// <inheritdoc />

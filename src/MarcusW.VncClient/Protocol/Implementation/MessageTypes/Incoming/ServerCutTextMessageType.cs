@@ -54,6 +54,11 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
             transportStream.ReadAll(header, cancellationToken);
             uint textLength = BinaryPrimitives.ReadUInt32BigEndian(header[3..]);
 
+            if (textLength > int.MaxValue)
+            {
+                throw new UnexpectedDataException($"Invalid ServerCutText length 0x{textLength:X8}; framebuffer stream is desynchronized or the message header is malformed.");
+            }
+
             var skip = false;
 
             // Is the text too long?
@@ -75,40 +80,13 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
                 return;
             }
 
-            StringBuilder stringBuilder = new StringBuilder((int)textLength);
-            Encoding latin1Encoding = Encoding.GetEncoding("ISO-8859-1");
+            byte[] textBytes = textLength > 0 ? new byte[(int)textLength] : Array.Empty<byte>();
+            transportStream.ReadAll(textBytes, cancellationToken);
+            string text = Encoding.Latin1.GetString(textBytes);
 
-            if (textLength > 0)
-            {
-                // Read cut text
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(1024, (int)textLength));
-                Span<byte> bufferSpan = buffer;
-                try
-                {
-                    var bytesToRead = (int)textLength;
-                    do
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
+            _logger.LogDebug("Received server cut text of length {length}.", text.Length);
 
-                        int read = transportStream.Read(bytesToRead < bufferSpan.Length ? bufferSpan.Slice(0, bytesToRead) : bufferSpan);
-                        if (read == 0)
-                            throw new UnexpectedEndOfStreamException("Stream reached its end while trying to read the server cut text.");
-
-                        stringBuilder.Append(latin1Encoding.GetString(bufferSpan.Slice(0, read)));
-
-                        bytesToRead -= read;
-                    }
-                    while (bytesToRead > 0);
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
-            }
-
-            _logger.LogDebug("Received server cut text of length {length}.", stringBuilder.Length);
-
-            outputHandler?.HandleServerClipboardUpdate(stringBuilder.ToString());
+            outputHandler?.HandleServerClipboardUpdate(text);
         }
     }
 }

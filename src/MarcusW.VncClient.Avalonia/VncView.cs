@@ -132,9 +132,23 @@ namespace MarcusW.VncClient.Avalonia
             if (ViewOnly)
                 return;
 
-            Dispatcher.UIThread.Post(async () => {
-                // Copy the text to the local clipboard
-                await Clipboard.Get().SetTextAsync(text).ConfigureAwait(true);
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    var clipboard = Clipboard.Get();
+                    if (clipboard == null)
+                    {
+                        Console.WriteLine("Failed to update local clipboard: Clipboard service is unavailable.");
+                        return;
+                    }
+
+                    await clipboard.SetTextAsync(text).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Failed to update local clipboard: {ex}");
+                }
             });
         }
 

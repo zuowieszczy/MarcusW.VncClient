@@ -131,6 +131,11 @@ namespace MarcusW.VncClient.Protocol
             public void SetUsedEncodingTypes(IImmutableSet<IEncodingType> usedEncodingTypes) => _connection.UsedEncodingTypes = usedEncodingTypes;
 
             /// <summary>
+            /// Sets the value of <seealso cref="RfbConnection.LastReceivedFrameEncodingType"/>.
+            /// </summary>
+            public void SetLastReceivedFrameEncodingType(IEncodingType? encodingType) => _connection.LastReceivedFrameEncodingType = encodingType;
+
+            /// <summary>
             /// Sets the value of the <seealso cref="RfbConnection.RemoteFramebufferSize"/> property on the <see cref="RfbConnection"/> object.
             /// </summary>
             /// <param name="remoteFramebufferSize">The new framebuffer size.</param>

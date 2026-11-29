@@ -32,9 +32,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Outgoing
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Encode text using ISO-8859-1 (Latin1) as per VNC protocol specification
-            Encoding latin1Encoding = Encoding.GetEncoding("ISO-8859-1");
-            byte[] textBytes = latin1Encoding.GetBytes(clientCutTextMessage.Text ?? string.Empty);
+            // Legacy RFB clipboard compatibility uses ISO-8859-1.
+            byte[] textBytes = Encoding.Latin1.GetBytes(clientCutTextMessage.Text ?? string.Empty);
             uint textLength = (uint)textBytes.Length;
 
             // Allocate buffer: 1 byte message type + 3 bytes padding + 4 bytes length = 8 bytes header

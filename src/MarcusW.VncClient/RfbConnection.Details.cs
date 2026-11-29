@@ -25,6 +25,7 @@ namespace MarcusW.VncClient
         private volatile ISecurityType? _usedSecurityType;
         private volatile IImmutableSet<IMessageType> _usedMessageTypes = ImmutableHashSet<IMessageType>.Empty;
         private volatile IImmutableSet<IEncodingType> _usedEncodingTypes = ImmutableHashSet<IEncodingType>.Empty;
+        private volatile IEncodingType? _lastReceivedFrameEncodingType;
         private volatile IImmutableSet<Screen> _remoteFramebufferLayout = ImmutableHashSet<Screen>.Empty;
         private volatile string? _desktopName;
 
@@ -93,6 +94,22 @@ namespace MarcusW.VncClient
                 if (_disposed) throw new ObjectDisposedException(nameof(RfbConnection));
                 if (ReferenceEquals(_usedEncodingTypes, value)) return;
                 _usedEncodingTypes = value;
+                NotifyPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// Gets the frame encoding type used by the most recently received framebuffer rectangle.
+        /// Subscribe to <see cref="PropertyChanged"/> to receive change notifications.
+        /// </summary>
+        public IEncodingType? LastReceivedFrameEncodingType
+        {
+            get => _lastReceivedFrameEncodingType;
+            internal set
+            {
+                if (_disposed) throw new ObjectDisposedException(nameof(RfbConnection));
+                if (ReferenceEquals(_lastReceivedFrameEncodingType, value)) return;
+                _lastReceivedFrameEncodingType = value;
                 NotifyPropertyChanged();
             }
         }

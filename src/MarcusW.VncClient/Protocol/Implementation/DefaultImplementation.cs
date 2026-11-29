@@ -223,7 +223,8 @@ namespace MarcusW.VncClient.Protocol.Implementation
             yield return new QemuPointerMotionChangeEncodingType(context);
             yield return new QemuLedStateEncodingType(context);
             yield return new QemuAudioEncodingType(context);
-            yield return new ExtendedClipboardEncodingType(context);
+            // Extended Clipboard is isolated: UltraVNC emits non-legacy ServerCutText lengths when advertised.
+            // yield return new ExtendedClipboardEncodingType(context);
         }
     }
 }

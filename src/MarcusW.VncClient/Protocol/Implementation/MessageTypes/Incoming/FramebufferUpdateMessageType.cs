@@ -139,8 +139,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
 
                             if (encodingType is IFrameEncodingType frameEncodingType)
                             {
-                                if (_logger.IsEnabled(LogLevel.Trace))
-                                    _logger.LogTrace("Reading frame encoding type {encodingType} for rectangle {rectangle}.", frameEncodingType.Name, rectangle);
+                                _logger.LogDebug("Received frame encoding {name}({id}) for rectangle {rectangle}.", frameEncodingType.Name, frameEncodingType.Id, rectangle);
+                                _state.LastReceivedFrameEncodingType = frameEncodingType;
 
                                 // Lock the target framebuffer, if there is no reference yet
                                 if (renderTarget != null && targetFramebuffer == null)

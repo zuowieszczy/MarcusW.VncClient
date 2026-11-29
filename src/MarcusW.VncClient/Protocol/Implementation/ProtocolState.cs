@@ -21,6 +21,7 @@ namespace MarcusW.VncClient.Protocol.Implementation
         private readonly StateValue<ISecurityType?> _usedSecurityTypeValue = new StateValue<ISecurityType?>(null);
         private readonly StateValue<IImmutableSet<IMessageType>> _usedMessageTypesValue = new StateValue<IImmutableSet<IMessageType>>(ImmutableHashSet<IMessageType>.Empty);
         private readonly StateValue<IImmutableSet<IEncodingType>> _usedEncodingTypesValue = new StateValue<IImmutableSet<IEncodingType>>(ImmutableHashSet<IEncodingType>.Empty);
+        private readonly StateValue<IEncodingType?> _lastReceivedFrameEncodingTypeValue = new StateValue<IEncodingType?>(null);
 
         private readonly StateValue<Size> _remoteFramebufferSizeValue = new StateValue<Size>(Size.Zero);
         private readonly StateValue<PixelFormat> _remoteFramebufferFormatValue = new StateValue<PixelFormat>(PixelFormat.Unknown);
@@ -92,6 +93,19 @@ namespace MarcusW.VncClient.Protocol.Implementation
             {
                 _usedEncodingTypesValue.Value = value;
                 _context.ConnectionDetails.SetUsedEncodingTypes(value);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the frame encoding type used by the most recently received framebuffer rectangle.
+        /// </summary>
+        public IEncodingType? LastReceivedFrameEncodingType
+        {
+            get => _lastReceivedFrameEncodingTypeValue.Value;
+            set
+            {
+                _lastReceivedFrameEncodingTypeValue.Value = value;
+                _context.ConnectionDetails.SetLastReceivedFrameEncodingType(value);
             }
         }
 
