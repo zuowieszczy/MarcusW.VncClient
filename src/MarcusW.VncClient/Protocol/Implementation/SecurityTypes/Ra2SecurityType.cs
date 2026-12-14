@@ -89,7 +89,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // Step 4: Generate and send client's encrypted random number
             _logger.LogDebug("Generating and sending client's encrypted random");
-            byte[] clientRandom = new byte[16];
+            byte[] clientRandom = new byte[_useSha256 ? 32 : 16];
             using (var rng = RandomNumberGenerator.Create())
                 rng.GetBytes(clientRandom);
 
@@ -210,8 +210,9 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             // Decrypt with client's private key
             byte[] serverRandom = clientRsa.Decrypt(encryptedRandom, RSAEncryptionPadding.Pkcs1);
 
-            if (serverRandom.Length != 16)
-                throw new InvalidOperationException($"Server random must be 16 bytes, got {serverRandom.Length}");
+            int expectedRandomLength = _useSha256 ? 32 : 16;
+            if (serverRandom.Length != expectedRandomLength)
+                throw new InvalidOperationException($"Server random must be {expectedRandomLength} bytes, got {serverRandom.Length}");
 
             return serverRandom;
         }
@@ -243,12 +244,13 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             //System.Diagnostics.Debug.WriteLine(msg);
 
             // Concatenate randoms
-            byte[] serverClientConcat = new byte[32];
-            byte[] clientServerConcat = new byte[32];
+            int randomLength = serverRandom.Length;
+            byte[] serverClientConcat = new byte[randomLength * 2];
+            byte[] clientServerConcat = new byte[randomLength * 2];
             serverRandom.CopyTo(serverClientConcat, 0);
-            clientRandom.CopyTo(serverClientConcat, 16);
+            clientRandom.CopyTo(serverClientConcat, randomLength);
             clientRandom.CopyTo(clientServerConcat, 0);
-            serverRandom.CopyTo(clientServerConcat, 16);
+            serverRandom.CopyTo(clientServerConcat, randomLength);
 
             // Debug logging - uncomment if needed for troubleshooting
             //var msg = $"[RA2] For client key: {BitConverter.ToString(serverClientConcat).Replace("-", " ")}";
@@ -267,8 +269,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
                 using var sha256 = SHA256.Create();
                 byte[] clientHash = sha256.ComputeHash(serverClientConcat);
                 byte[] serverHash = sha256.ComputeHash(clientServerConcat);
-                clientSessionKey = clientHash[..16]; // First 16 bytes
-                serverSessionKey = serverHash[..16];
+                clientSessionKey = clientHash;
+                serverSessionKey = serverHash;
             }
             else
             {
@@ -510,7 +512,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // Step 4: Generate and send client's encrypted random number
             _logger.LogDebug("Generating and sending client's encrypted random");
-            byte[] clientRandom = new byte[16];
+            byte[] clientRandom = new byte[_useSha256 ? 32 : 16];
             using (var rng = RandomNumberGenerator.Create())
                 rng.GetBytes(clientRandom);
 
@@ -622,8 +624,9 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             byte[] serverRandom = clientRsa.Decrypt(encryptedRandom, RSAEncryptionPadding.Pkcs1);
 
-            if (serverRandom.Length != 16)
-                throw new InvalidOperationException($"Server random must be 16 bytes, got {serverRandom.Length}");
+            int expectedRandomLength = _useSha256 ? 32 : 16;
+            if (serverRandom.Length != expectedRandomLength)
+                throw new InvalidOperationException($"Server random must be {expectedRandomLength} bytes, got {serverRandom.Length}");
 
             return serverRandom;
         }
@@ -641,12 +644,12 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
         private (byte[] clientKey, byte[] serverKey) DeriveSessionKeys(byte[] serverRandom, byte[] clientRandom)
         {
-            byte[] serverClientConcat = new byte[32];
-            byte[] clientServerConcat = new byte[32];
+            byte[] serverClientConcat = new byte[serverRandom.Length * 2];
+            byte[] clientServerConcat = new byte[serverRandom.Length * 2];
             serverRandom.CopyTo(serverClientConcat, 0);
-            clientRandom.CopyTo(serverClientConcat, 16);
+            clientRandom.CopyTo(serverClientConcat, serverRandom.Length);
             clientRandom.CopyTo(clientServerConcat, 0);
-            serverRandom.CopyTo(clientServerConcat, 16);
+            serverRandom.CopyTo(clientServerConcat, serverRandom.Length);
 
             byte[] clientSessionKey;
             byte[] serverSessionKey;
@@ -656,15 +659,15 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
                 using var sha256 = SHA256.Create();
                 byte[] clientHash = sha256.ComputeHash(serverClientConcat);
                 byte[] serverHash = sha256.ComputeHash(clientServerConcat);
-                clientSessionKey = clientHash[..16];
-                serverSessionKey = serverHash[..16];
+                clientSessionKey = clientHash;
+                serverSessionKey = serverHash;
             }
             else
             {
                 using var sha1 = SHA1.Create();
                 byte[] clientHash = sha1.ComputeHash(serverClientConcat);
                 byte[] serverHash = sha1.ComputeHash(clientServerConcat);
-                clientSessionKey = clientHash[..16];
+                clientSessionKey = clientHash[..16]; // First 16 bytes
                 serverSessionKey = serverHash[..16];
             }
 
@@ -737,7 +740,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         {
             byte[] credentialsMessage;
 
-            if (subtype == 1)
+            if (subtype == 1) // Username + Password
             {
                 byte[] usernameBytes = Encoding.UTF8.GetBytes(username ?? string.Empty);
                 byte[] passwordBytes = Encoding.UTF8.GetBytes(password ?? string.Empty);
@@ -757,7 +760,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
                 Array.Clear(passwordBytes, 0, passwordBytes.Length);
             }
-            else if (subtype == 2)
+            else if (subtype == 2) // Password only
             {
                 byte[] passwordBytes = Encoding.UTF8.GetBytes(password ?? string.Empty);
 

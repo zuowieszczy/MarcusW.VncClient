@@ -33,7 +33,8 @@ namespace MarcusW.VncClient
 
         private readonly SemaphoreSlim _connectionManagementSemaphore = new SemaphoreSlim(1);
 
-        private readonly CancellationTokenSource _reconnectCts = new CancellationTokenSource();
+        private readonly object _reconnectCtsLock = new object();
+        private CancellationTokenSource _reconnectCts = new CancellationTokenSource();
         private Task? _reconnectTask;
 
         private volatile bool _disposed;
@@ -266,8 +267,14 @@ namespace MarcusW.VncClient
 
             _logger.LogInformation("Forcing reconnection to {endpoint}...", Parameters.TransportParameters);
 
-            // Cancel any existing reconnect attempts and start a new one.
-            _reconnectCts.Cancel();
+            CancellationTokenSource oldReconnectCts;
+            lock (_reconnectCtsLock)
+            {
+                oldReconnectCts = _reconnectCts;
+                _reconnectCts = new CancellationTokenSource();
+            }
+
+            oldReconnectCts.Cancel();
             if (_reconnectTask != null)
             {
                 try
@@ -280,7 +287,9 @@ namespace MarcusW.VncClient
                 }
             }
 
-            // Start a new reconnect task.
+            oldReconnectCts.Dispose();
+
+            // Start a new reconnect task with the renewed CTS.
             _reconnectTask = ReconnectAsync(cancellationToken, isManualAction: true);
         }
 

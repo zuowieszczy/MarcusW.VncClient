@@ -97,6 +97,16 @@ namespace MarcusW.VncClient
 
             _logger.LogInformation("Closing connection to {endpoint}...", Parameters.TransportParameters);
 
+            if (_activeConnection.MessageReceiver != null)
+                _activeConnection.MessageReceiver.Failed -= BackgroundThreadOnFailed;
+            if (_activeConnection.MessageSender != null)
+                _activeConnection.MessageSender.Failed -= BackgroundThreadOnFailed;
+
+            // Closing the transport first releases blocking network reads. The workers
+            // are then allowed to finish their cancellation normally.
+            _activeConnection.Transport?.Dispose();
+            _activeConnection.Transport = null;
+
             // Stop receiving and sending
             if (_activeConnection.MessageReceiver != null)
                 await _activeConnection.MessageReceiver.StopReceiveLoopAsync().ConfigureAwait(false);

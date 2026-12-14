@@ -33,7 +33,23 @@ namespace MarcusW.VncClient.Utils
         /// </summary>
         protected BackgroundThread()
         {
-            _task = new Lazy<Task>(() => ThreadWorker(_stopCts.Token));
+            _task = new Lazy<Task>(RunWorkerAsync);
+        }
+
+        private async Task RunWorkerAsync()
+        {
+            try
+            {
+                await ThreadWorker(_stopCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
+            {
+                // Expected during orderly shutdown.
+            }
+            catch (Exception exception)
+            {
+                Failed?.Invoke(this, new BackgroundThreadFailedEventArgs(exception));
+            }
         }
 
         /// <summary>
@@ -49,7 +65,7 @@ namespace MarcusW.VncClient.Utils
 
             try
             {
-                // Do your work...
+                // RunWorkerAsync observes asynchronous failures and raises Failed.
                 _ = _task.Value;
             }
             catch (Exception exception) when (!(exception is OperationCanceledException || exception is ThreadAbortException))
@@ -75,7 +91,22 @@ namespace MarcusW.VncClient.Utils
             // Wait for completion
             if (_task.IsValueCreated)
             {
-                await _task.Value.ConfigureAwait(false);
+                try
+                {
+                    await _task.Value.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
+                {
+                    // Expected while stopping the background worker.
+                }
+                catch (ObjectDisposedException) when (_stopCts.IsCancellationRequested)
+                {
+                    // Expected when the transport is disposed to unblock a read.
+                }
+                catch (System.IO.IOException) when (_stopCts.IsCancellationRequested)
+                {
+                    // Expected when an orderly transport close interrupts a read.
+                }
             }
         }
 

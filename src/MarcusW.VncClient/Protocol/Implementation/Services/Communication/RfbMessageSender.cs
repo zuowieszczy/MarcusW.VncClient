@@ -46,7 +46,14 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             _logger = context.Connection.LoggerFactory.CreateLogger<RfbMessageSender>();
 
             // Log failure events from background thread base
-            Failed += (sender, args) => _logger.LogWarning(args.Exception, "Send loop failed.");
+            // A socket close is expected while the receiver is initiating reconnect.
+            Failed += (sender, args) =>
+            {
+                if (args.Exception is System.IO.IOException || args.Exception is ObjectDisposedException)
+                    _logger.LogInformation("Send stream closed; reconnect will be attempted.");
+                else
+                    _logger.LogWarning(args.Exception, "Send loop failed.");
+            };
         }
 
         /// <inheritdoc />

@@ -27,7 +27,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         public string Name => "Tight";
 
         /// <inheritdoc />
-        public int Priority => 20;
+        public int Priority => 5;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="TightSecurityType"/>.

@@ -34,8 +34,14 @@ namespace AvaloniaVncClient.Views
         private void InitializeComponent()
         {
             this.WhenActivated(disposable => {
-                // Bind connect button text to connect command execution
-                ConnectButton.Bind(Button.ContentProperty, ViewModel.ConnectCommand.IsExecuting.Select(executing => executing ? "Connecting..." : "Connect"))
+                // Bind connect button text and enabled state to the current connection lifecycle state
+                ViewModel.WhenAnyValue(vm => vm.ConnectionButtonText)
+                    .ObserveOn(RxApp.MainThreadScheduler)
+                    .BindTo(ConnectButton, button => button.Content)
+                    .DisposeWith(disposable);
+                ViewModel.WhenAnyValue(vm => vm.ConnectionButtonEnabled)
+                    .ObserveOn(RxApp.MainThreadScheduler)
+                    .BindTo(ConnectButton, button => button.IsEnabled)
                     .DisposeWith(disposable);
 
                 // Handle authentication requests

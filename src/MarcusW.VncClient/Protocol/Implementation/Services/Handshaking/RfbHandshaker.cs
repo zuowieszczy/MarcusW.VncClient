@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using MarcusW.VncClient.Protocol.SecurityTypes;
 using MarcusW.VncClient.Protocol.Services;
 using MarcusW.VncClient.Utils;
+using MarcusW.VncClient.Protocol.Implementation.SecurityTypes;
 using Microsoft.Extensions.Logging;
 
 namespace MarcusW.VncClient.Protocol.Implementation.Services.Handshaking
@@ -60,8 +61,16 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Handshaking
             if (authenticationResult.ExpectSecurityResult)
             {
                 // Read the security result
+                _logger.LogDebug("Reading security result through {transport} transport.", currentTransport.GetType().Name);
                 ReadOnlyMemory<byte> securityResultBytes = await currentTransport.Stream.ReadAllAsync(4, cancellationToken).ConfigureAwait(false);
                 uint securityResult = BinaryPrimitives.ReadUInt32BigEndian(securityResultBytes.Span);
+                _logger.LogDebug("Security result received: {securityResult}.", securityResult);
+                if (currentTransport is AesEaxTransport aesTransport)
+                {
+                    var counters = aesTransport.GetCounters();
+                    _logger.LogDebug("RA2 encrypted authentication counters: reads={reads}, writes={writes}, decrypted={decrypted}, encrypted={encrypted}.",
+                        counters.Reads, counters.Writes, counters.DecryptedBytes, counters.EncryptedBytes);
+                }
 
                 // Authentication failed?
                 if (securityResult > 0)

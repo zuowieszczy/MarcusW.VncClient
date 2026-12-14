@@ -125,5 +125,23 @@ namespace MarcusW.VncClient.Avalonia
 
             _disposed = true;
         }
+
+        public void ClearFramebuffer()
+        {
+            if (_disposed)
+                return;
+
+            lock (_bitmapReplacementLock)
+            {
+                _bitmap?.Dispose();
+                _bitmap = null;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                InvalidateMeasure();
+                InvalidateVisual();
+            });
+        }
     }
 }

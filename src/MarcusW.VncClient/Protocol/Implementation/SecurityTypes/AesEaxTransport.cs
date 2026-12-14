@@ -38,10 +38,12 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         {
             _baseTransport = baseTransport ?? throw new ArgumentNullException(nameof(baseTransport));
 
-            if (clientSessionKey == null || clientSessionKey.Length != 16)
-                throw new ArgumentException("Client session key must be 16 bytes", nameof(clientSessionKey));
-            if (serverSessionKey == null || serverSessionKey.Length != 16)
-                throw new ArgumentException("Server session key must be 16 bytes", nameof(serverSessionKey));
+            if (clientSessionKey == null || (clientSessionKey.Length != 16 && clientSessionKey.Length != 32))
+                throw new ArgumentException("Client session key must be 16 or 32 bytes", nameof(clientSessionKey));
+            if (serverSessionKey == null || (serverSessionKey.Length != 16 && serverSessionKey.Length != 32))
+                throw new ArgumentException("Server session key must be 16 or 32 bytes", nameof(serverSessionKey));
+            if (clientSessionKey.Length != serverSessionKey.Length)
+                throw new ArgumentException("Client and server session keys must have equal lengths.");
 
             _aesEaxStream = new AesEaxStream(_baseTransport.Stream, clientSessionKey, serverSessionKey);
         }
@@ -50,5 +52,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         {
             _aesEaxStream?.Dispose();
         }
+
+        internal (ulong Reads, ulong Writes, long DecryptedBytes, long EncryptedBytes) GetCounters()
+            => _aesEaxStream.GetCounters();
     }
 }

@@ -62,6 +62,7 @@ namespace MarcusW.VncClient.Avalonia
                 }
 
                 _connectionDetachDisposable.Dispose();
+                ClearFramebuffer();
 
                 // Clear key input state
                 ResetKeyPresses();
@@ -89,7 +90,13 @@ namespace MarcusW.VncClient.Avalonia
                             .Where(x => x.EventArgs.PropertyName == nameof(_connection.ConnectionState))
                             .Select(_ => Unit.Default)
                             .StartWith(Unit.Default)
-                            .Subscribe(_ => ForceFullscreenUpdate())
+                            .Subscribe(_ =>
+                            {
+                                if (_connection?.ConnectionState == ConnectionState.Connected)
+                                    ForceFullscreenUpdate();
+                                else
+                                    Dispatcher.UIThread.Post(ClearFramebuffer);
+                            })
                     );
                 }
             }

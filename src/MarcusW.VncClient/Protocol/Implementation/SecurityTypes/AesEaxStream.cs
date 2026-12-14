@@ -60,16 +60,18 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
                 throw new ArgumentNullException(nameof(clientSessionKey));
             if (serverSessionKey == null)
                 throw new ArgumentNullException(nameof(serverSessionKey));
-            if (clientSessionKey.Length != 16)
-                throw new ArgumentException("Client session key must be 16 bytes", nameof(clientSessionKey));
-            if (serverSessionKey.Length != 16)
-                throw new ArgumentException("Server session key must be 16 bytes", nameof(serverSessionKey));
+            if (clientSessionKey.Length != 16 && clientSessionKey.Length != 32)
+                throw new ArgumentException("Client session key must be 16 or 32 bytes", nameof(clientSessionKey));
+            if (serverSessionKey.Length != 16 && serverSessionKey.Length != 32)
+                throw new ArgumentException("Server session key must be 16 or 32 bytes", nameof(serverSessionKey));
+            if (clientSessionKey.Length != serverSessionKey.Length)
+                throw new ArgumentException("Client and server session keys must have equal lengths.");
 
             // Make copies of the keys to prevent external clearing
-            _clientSessionKey = new byte[16];
-            _serverSessionKey = new byte[16];
-            Array.Copy(clientSessionKey, _clientSessionKey, 16);
-            Array.Copy(serverSessionKey, _serverSessionKey, 16);
+            _clientSessionKey = new byte[clientSessionKey.Length];
+            _serverSessionKey = new byte[serverSessionKey.Length];
+            Array.Copy(clientSessionKey, _clientSessionKey, clientSessionKey.Length);
+            Array.Copy(serverSessionKey, _serverSessionKey, serverSessionKey.Length);
 
             _writeCounter = 0;
             _readCounter = 0;
@@ -82,72 +84,69 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             if (offset < 0 || count < 0 || offset + count > buffer.Length)
                 throw new ArgumentOutOfRangeException();
 
-            // If we have data in the read buffer, return it
-            if (_readPosition < _readLength)
+            if (count == 0)
+                return 0;
+
+            while (true)
             {
-                int available = _readLength - _readPosition;
-                int toCopy = Math.Min(count, available);
-                Array.Copy(_readBuffer, _readPosition, buffer, offset, toCopy);
-                _readPosition += toCopy;
-                return toCopy;
-            }
-
-            // Return the previous read buffer to the pool before reading a new frame
-            ReturnReadBuffer();
-
-            // Read message length (2 bytes, big-endian)
-            Span<byte> lengthBytes = stackalloc byte[2];
-            int lengthRead = 0;
-            while (lengthRead < 2)
-            {
-                int read = _baseStream.Read(lengthBytes.Slice(lengthRead));
-                if (read == 0)
-                    return 0; // End of stream
-                lengthRead += read;
-            }
-
-            ushort messageLength = BinaryPrimitives.ReadUInt16BigEndian(lengthBytes);
-
-            // Read encrypted message + MAC using a pooled buffer
-            int ciphertextLength = messageLength + MacSize;
-            byte[] ciphertext = ArrayPool<byte>.Shared.Rent(ciphertextLength);
-            try
-            {
-                int totalRead = 0;
-                while (totalRead < ciphertextLength)
+                if (_readPosition < _readLength)
                 {
-                    int read = _baseStream.Read(ciphertext, totalRead, ciphertextLength - totalRead);
-                    if (read == 0)
-                        throw new EndOfStreamException("Unexpected end of stream while reading AES-EAX message");
-                    totalRead += read;
+                    int available = _readLength - _readPosition;
+                    int toCopy = Math.Min(count, available);
+                    Array.Copy(_readBuffer, _readPosition, buffer, offset, toCopy);
+                    _readPosition += toCopy;
+                    return toCopy;
                 }
 
-                // Prepare associated data (2-byte length) as local buffer
-                byte[] lengthAd = new byte[] { lengthBytes[0], lengthBytes[1] };
+                ReturnReadBuffer();
 
-                // Decrypt with AES-EAX into a pooled buffer
-                int plaintextLength = DecryptMessagePooled(ciphertext, ciphertextLength, lengthAd, _serverSessionKey, _readCounter,
-                    out byte[] plaintextBuffer);
-                _readBuffer = plaintextBuffer;
-                _readBufferFromPool = true;
-                _readLength = plaintextLength;
-                _readPosition = 0;
-                _readCounter++;
+                Span<byte> lengthBytes = stackalloc byte[2];
+                int lengthRead = 0;
+                while (lengthRead < 2)
+                {
+                    int read = _baseStream.Read(lengthBytes.Slice(lengthRead));
+                    if (read == 0)
+                        return 0;
+                    lengthRead += read;
+                }
+
+                ushort messageLength = BinaryPrimitives.ReadUInt16BigEndian(lengthBytes);
+                int ciphertextLength = messageLength + MacSize;
+                byte[] ciphertext = ArrayPool<byte>.Shared.Rent(ciphertextLength);
+                try
+                {
+                    int totalRead = 0;
+                    while (totalRead < ciphertextLength)
+                    {
+                        int read = _baseStream.Read(ciphertext, totalRead, ciphertextLength - totalRead);
+                        if (read == 0)
+                            throw new EndOfStreamException("Unexpected end of stream while reading AES-EAX message");
+                        totalRead += read;
+                    }
+
+                    byte[] lengthAd = { lengthBytes[0], lengthBytes[1] };
+                    int plaintextLength = DecryptMessagePooled(ciphertext, ciphertextLength, lengthAd, _serverSessionKey, _readCounter,
+                        out byte[] plaintextBuffer);
+                    _readBuffer = plaintextBuffer;
+                    _readBufferFromPool = true;
+                    _readLength = plaintextLength;
+                    _readPosition = 0;
+                    _readCounter++;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(ciphertext);
+                }
+
+                _totalReads++;
+                _totalBytesDecrypted += _readLength;
+                Debug.WriteLine($"[AesEaxStream] Read: decrypted frame #{_readCounter - 1} ({_readLength} bytes). TotalReads={_totalReads}, TotalDecrypted={_totalBytesDecrypted}");
+
+                // A zero-length encrypted record is a valid authenticated frame, but
+                // Stream.Read must only return zero for actual underlying EOF.
+                if (_readLength == 0)
+                    continue;
             }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(ciphertext);
-            }
-
-            _totalReads++;
-            _totalBytesDecrypted += _readLength;
-            Debug.WriteLine($"[AesEaxStream] Read: decrypted frame #{_readCounter} ({_readLength} bytes). TotalReads={_totalReads}, TotalDecrypted={_totalBytesDecrypted}");
-
-            // Return as much as requested
-            int bytesToReturn = Math.Min(count, _readLength);
-            Array.Copy(_readBuffer, 0, buffer, offset, bytesToReturn);
-            _readPosition = bytesToReturn;
-            return bytesToReturn;
         }
 
         public override void Write(byte[] buffer, int offset, int count)
@@ -233,7 +232,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             catch (Exception ex)
             {
                 ArrayPool<byte>.Shared.Return(plaintextBuffer);
-                throw new InvalidOperationException("AES-EAX decryption failed - MAC verification error", ex);
+                throw new InvalidOperationException($"AES-EAX decryption failed - MAC verification error at read counter {counter} (ciphertext length {ciphertextLength}).", ex);
             }
 
             return len;
@@ -273,5 +272,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             }
             base.Dispose(disposing);
         }
+
+        internal (ulong Reads, ulong Writes, long DecryptedBytes, long EncryptedBytes) GetCounters()
+            => (_readCounter, _writeCounter, _totalBytesDecrypted, _totalBytesEncrypted);
     }
 }

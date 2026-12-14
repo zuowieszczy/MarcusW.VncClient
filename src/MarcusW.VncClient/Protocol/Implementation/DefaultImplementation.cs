@@ -128,6 +128,8 @@ namespace MarcusW.VncClient.Protocol.Implementation
             // RSA-based authentication
             yield return new Ra2SecurityType(context);
             yield return new Ra2neSecurityType(context);
+            yield return new Ra2_256SecurityType(context);
+            yield return new Ra2ne_256SecurityType(context);
 
             // Extended authentication with additional features
             yield return new TightSecurityType(context);
