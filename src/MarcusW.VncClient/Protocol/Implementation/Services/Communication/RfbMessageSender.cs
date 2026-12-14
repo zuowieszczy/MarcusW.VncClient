@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -26,6 +27,14 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
 
         private volatile bool _disposed;
 
+        // Throttling state
+        // Using Environment.TickCount64 for monotonic timing (immune to system clock changes)
+        private long _lastFramebufferRequestTicks = 0;
+        private readonly object _throttleLock = new object();
+        // Lock ordering: always acquire _throttleLock before _timerLock to prevent deadlocks
+        private readonly HashSet<Timer> _pendingTimers = new HashSet<Timer>();
+        private readonly object _timerLock = new object();
+
         /// <summary>
         /// Initializes a new instance of the <see cref="RfbMessageSender"/>.
         /// </summary>
@@ -37,7 +46,14 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             _logger = context.Connection.LoggerFactory.CreateLogger<RfbMessageSender>();
 
             // Log failure events from background thread base
-            Failed += (sender, args) => _logger.LogWarning(args.Exception, "Send loop failed.");
+            // A socket close is expected while the receiver is initiating reconnect.
+            Failed += (sender, args) =>
+            {
+                if (args.Exception is System.IO.IOException || args.Exception is ObjectDisposedException)
+                    _logger.LogInformation("Send stream closed; reconnect will be attempted.");
+                else
+                    _logger.LogWarning(args.Exception, "Send loop failed.");
+            };
         }
 
         /// <inheritdoc />
@@ -81,7 +97,114 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             TMessageType messageType = GetAndCheckMessageType<TMessageType>();
 
             // Add message to queue
-            _queue.Writer.TryWrite(new QueueItem(message, messageType));
+            if (!_queue.Writer.TryWrite(new QueueItem(message, messageType)))
+                throw new ObjectDisposedException(nameof(RfbMessageSender), "The send queue has been completed because the send loop stopped or failed.");
+        }
+
+        /// <inheritdoc />
+        public void EnqueueFramebufferUpdateRequest(Rectangle rectangle, bool incremental, CancellationToken cancellationToken = default)
+        {
+            var delay = _context.Connection.Parameters.FramebufferUpdateDelay;
+            EnqueueFramebufferUpdateRequestDelayed(rectangle, incremental, delay, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public void EnqueueFramebufferUpdateRequestDelayed(Rectangle rectangle, bool incremental, TimeSpan delay, CancellationToken cancellationToken = default)
+        {
+            if (_disposed)
+                return;
+
+            if (delay <= TimeSpan.Zero)
+            {
+                // No throttling - enqueue immediately
+                try
+                {
+                    EnqueueMessage(new FramebufferUpdateRequestMessage(incremental, rectangle), cancellationToken);
+                }
+                catch (ObjectDisposedException) { /* Connection closed */ }
+                catch (OperationCanceledException) { /* Cancelled */ }
+                return;
+            }
+
+            // Calculate actual delay needed based on last request time (using monotonic clock)
+            TimeSpan actualDelay;
+            lock (_throttleLock)
+            {
+                long currentTicks = Environment.TickCount64;
+                long elapsedMs = currentTicks - _lastFramebufferRequestTicks;
+                var elapsed = TimeSpan.FromMilliseconds(elapsedMs);
+                actualDelay = elapsed >= delay ? TimeSpan.Zero : delay - elapsed;
+                _lastFramebufferRequestTicks = currentTicks + (long)actualDelay.TotalMilliseconds;
+            }
+
+            if (actualDelay <= TimeSpan.Zero)
+            {
+                try
+                {
+                    EnqueueMessage(new FramebufferUpdateRequestMessage(incremental, rectangle), cancellationToken);
+                }
+                catch (ObjectDisposedException) { /* Connection closed */ }
+                catch (OperationCanceledException) { /* Cancelled */ }
+            }
+            else
+            {
+                // Use Timer for better lifecycle management than Task.Delay().ContinueWith()
+                Timer? timer = null;
+                CancellationTokenRegistration? registration = null;
+
+                timer = new Timer(_ =>
+                {
+                    try
+                    {
+                        if (!_disposed && !cancellationToken.IsCancellationRequested)
+                        {
+                            EnqueueMessage(new FramebufferUpdateRequestMessage(incremental, rectangle), cancellationToken);
+                        }
+                    }
+                    catch (ObjectDisposedException) { /* Expected during shutdown */ }
+                    catch (OperationCanceledException) { /* Expected when cancelled */ }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Unexpected error in throttled framebuffer request callback");
+                    }
+                    finally
+                    {
+                        // Clean up timer and registration
+                        CleanupThrottleTimer(timer!, registration);
+                    }
+                }, null, actualDelay, Timeout.InfiniteTimeSpan);
+
+                // Register cancellation callback to clean up timer if cancellation is requested
+                if (cancellationToken.CanBeCanceled)
+                {
+                    registration = cancellationToken.Register(() => CleanupThrottleTimer(timer!, registration));
+                }
+
+                lock (_timerLock)
+                {
+                    if (!_disposed)
+                    {
+                        _pendingTimers.Add(timer);
+                    }
+                    else
+                    {
+                        CleanupThrottleTimer(timer, registration);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cleans up a throttle timer and its cancellation registration.
+        /// </summary>
+        private void CleanupThrottleTimer(Timer timer, CancellationTokenRegistration? registration)
+        {
+            lock (_timerLock)
+            {
+                _pendingTimers.Remove(timer);
+            }
+            timer.Dispose();
+            registration?.Dispose();
         }
 
         /// <inheritdoc />
@@ -109,7 +232,8 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             var completionSource = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             // Add message to queue
-            _queue.Writer.TryWrite(new QueueItem(message, messageType, completionSource));
+            if (!_queue.Writer.TryWrite(new QueueItem(message, messageType, completionSource)))
+                throw new ObjectDisposedException(nameof(RfbMessageSender), "The send queue has been completed because the send loop stopped or failed.");
 
             return completionSource.Task;
         }
@@ -141,6 +265,9 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
                         // Write message to transport stream
                         messageType.WriteToTransport(message, transport, cancellationToken);
                         queueItem.CompletionSource?.SetResult(null);
+
+                        if (message is SetEncodingsMessage && _context.Connection.Parameters.PostSetEncodingsDelay > TimeSpan.Zero)
+                            await Task.Delay(_context.Connection.Parameters.PostSetEncodingsDelay, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -168,6 +295,16 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
 
             if (disposing)
             {
+                // Cancel all pending throttled timers
+                lock (_timerLock)
+                {
+                    foreach (var timer in _pendingTimers)
+                    {
+                        timer.Dispose();
+                    }
+                    _pendingTimers.Clear();
+                }
+
                 SetQueueCancelled();
                 _queue.Writer.TryComplete();
             }
@@ -214,3 +351,4 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
         }
     }
 }
+

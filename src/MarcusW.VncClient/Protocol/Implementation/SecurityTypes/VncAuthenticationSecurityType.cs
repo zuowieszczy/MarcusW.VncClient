@@ -47,7 +47,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             ITransport transport = _context.Transport ?? throw new InvalidOperationException("Cannot access transport for authentication.");
 
             // Read challenge
-            ReadOnlyMemory<byte> challengeBytes = await transport.Stream.ReadAllAsync(16, cancellationToken).ConfigureAwait(false);
+            byte[] challengeBytes = (await transport.Stream.ReadAllAsync(16, cancellationToken).ConfigureAwait(false)).ToArray();
 
             // Request password input
             PasswordAuthenticationInput input = await authenticationHandler
@@ -55,7 +55,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
             ReadOnlyMemory<byte> passwordBytes = Encoding.UTF8.GetBytes(input.Password);
 
             // Calculate response
-            ReadOnlyMemory<byte> response = CreateChallengeResponse(challengeBytes, passwordBytes);
+            byte[] response = CreateChallengeResponse(challengeBytes, passwordBytes);
 
             // Send response
             Debug.Assert(response.Length == 16, "response.Length == 16");
@@ -68,7 +68,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
         public Task ReadServerInitExtensionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         // Inspired by https://github.com/quamotion/remoteviewing/blob/8c7cfeab90064d5bc68d9ab83313ddd12703c462/RemoteViewing/Vnc/VncPasswordChallenge.cs#L91
-        private static ReadOnlyMemory<byte> CreateChallengeResponse(ReadOnlyMemory<byte> challenge, ReadOnlyMemory<byte> password)
+        private static byte[] CreateChallengeResponse(byte[] challenge, ReadOnlyMemory<byte> password)
         {
             // The first 8 characters/bytes of the password are the DES key (padded with zeros if shorter)
             var key = new byte[8];
@@ -94,7 +94,7 @@ namespace MarcusW.VncClient.Protocol.Implementation.SecurityTypes
 
             // Encrypt challenge with key
             var response = new byte[16];
-            encryptor.TransformBlock(challenge.ToArray(), 0, challenge.Length, response, 0);
+            encryptor.TransformBlock(challenge, 0, challenge.Length, response, 0);
 
             return response;
         }

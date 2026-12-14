@@ -62,6 +62,7 @@ namespace MarcusW.VncClient.Avalonia
                 }
 
                 _connectionDetachDisposable.Dispose();
+                ClearFramebuffer();
 
                 // Clear key input state
                 ResetKeyPresses();
@@ -89,7 +90,13 @@ namespace MarcusW.VncClient.Avalonia
                             .Where(x => x.EventArgs.PropertyName == nameof(_connection.ConnectionState))
                             .Select(_ => Unit.Default)
                             .StartWith(Unit.Default)
-                            .Subscribe(_ => ForceFullscreenUpdate())
+                            .Subscribe(_ =>
+                            {
+                                if (_connection?.ConnectionState == ConnectionState.Connected)
+                                    ForceFullscreenUpdate();
+                                else
+                                    Dispatcher.UIThread.Post(ClearFramebuffer);
+                            })
                     );
                 }
             }
@@ -98,6 +105,11 @@ namespace MarcusW.VncClient.Avalonia
         /// <summary>
         /// Gets or sets the view only mode
         /// </summary>
+        /// <remarks>
+        /// This setting only affects input handled by this <see cref="VncView"/>.
+        /// It does not prevent calls made directly on <see cref="Connection"/>; callers must enforce
+        /// view-only behavior themselves when using the <see cref="RfbConnection"/> directly.
+        /// </remarks>
         public bool ViewOnly
         {
             get => _viewOnly;
@@ -127,9 +139,23 @@ namespace MarcusW.VncClient.Avalonia
             if (ViewOnly)
                 return;
 
-            Dispatcher.UIThread.Post(async () => {
-                // Copy the text to the local clipboard
-                await Clipboard.Get().SetTextAsync(text).ConfigureAwait(true);
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    var clipboard = Clipboard.Get();
+                    if (clipboard == null)
+                    {
+                        Console.WriteLine("Failed to update local clipboard: Clipboard service is unavailable.");
+                        return;
+                    }
+
+                    await clipboard.SetTextAsync(text).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Failed to update local clipboard: {ex}");
+                }
             });
         }
 

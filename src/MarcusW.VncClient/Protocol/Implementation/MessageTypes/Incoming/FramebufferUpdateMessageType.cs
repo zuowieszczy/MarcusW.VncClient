@@ -76,126 +76,93 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
             Stream transportStream = transport.Stream;
             Span<byte> buffer = _buffer.AsSpan();
 
-            //// Read 3 header bytes
             transportStream.ReadAll(buffer.Slice(0, 3), cancellationToken);
+            ushort numberOfRectangles = BinaryPrimitives.ReadUInt16BigEndian(buffer[1..]);
 
-            byte messageType = buffer[1];
-            if (messageType == 6)
+            if (_logger.IsEnabled(LogLevel.Debug))
             {
-                byte[] vendorbuffer = new byte[64]; // large enough for vendor string
-                var read = transport.Stream.Read(vendorbuffer, 0, buffer.Length);
+                _logger.LogDebug("Receiving framebuffer update with {rectangles} rectangles. Current framebuffer size: {framebufferSize}",
+                    numberOfRectangles == 65535 ? "a dynamic amount of" : numberOfRectangles.ToString(CultureInfo.CurrentCulture), _state.RemoteFramebufferSize);
+                _stopwatch.Restart();
             }
-            else
+
+            ushort rectanglesRead = 0;
+            IRenderTarget? renderTarget = _context.Connection.RenderTarget;
+            IFramebufferReference? targetFramebuffer = null;
+
+            try
             {
-                // Read number of rectangles (first byte is padding)
-                ushort numberOfRectangles = BinaryPrimitives.ReadUInt16BigEndian(buffer[1..]);
-                if (numberOfRectangles == 0)
-                    return;
-
-                if (_logger.IsEnabled(LogLevel.Debug))
+                for (; rectanglesRead < numberOfRectangles; rectanglesRead++)
                 {
-                    _logger.LogDebug("Receiving framebuffer update with {rectangles} rectangles. Current framebuffer size: {framebufferSize}",
-                        numberOfRectangles == 65535 ? "a dynamic amount of" : numberOfRectangles.ToString(CultureInfo.CurrentCulture), _state.RemoteFramebufferSize);
-                    _stopwatch.Restart();
-                }
+                    transportStream.ReadAll(buffer, cancellationToken);
 
-                // Get the current render target (can be null)
-                IRenderTarget? renderTarget = _context.Connection.RenderTarget;
-                IFramebufferReference? targetFramebuffer = null;
+                    ushort x = BinaryPrimitives.ReadUInt16BigEndian(buffer);
+                    ushort y = BinaryPrimitives.ReadUInt16BigEndian(buffer[2..]);
+                    ushort width = BinaryPrimitives.ReadUInt16BigEndian(buffer[4..]);
+                    ushort height = BinaryPrimitives.ReadUInt16BigEndian(buffer[6..]);
+                    int encodingTypeId = BinaryPrimitives.ReadInt32BigEndian(buffer[8..]);
+                    _logger.LogTrace("Framebuffer rectangle {index}: position={x},{y}, size={width}x{height}, encoding id={id} (0x{idHex}).",
+                        rectanglesRead, x, y, width, height, encodingTypeId, ((uint)encodingTypeId).ToString("X8"));
 
-                ushort rectanglesRead;
-                try
-                {
-                    // Read rectangles
-                    for (rectanglesRead = 0; rectanglesRead < numberOfRectangles; rectanglesRead++)
+                    Rectangle rectangle = new Rectangle(x, y, width, height);
+
+                    IEncodingType encodingType;
+                    if (_lastEncodingTypeId == encodingTypeId)
+                        encodingType = _lastEncodingType!;
+                    else
                     {
-                        transportStream.ReadAll(buffer, cancellationToken);
+                        encodingType = _lastEncodingType = LookupEncodingType(encodingTypeId);
+                        _lastEncodingTypeId = encodingTypeId;
+                    }
 
-                        // Read rectangle information
-                        ushort x = BinaryPrimitives.ReadUInt16BigEndian(buffer);
-                        ushort y = BinaryPrimitives.ReadUInt16BigEndian(buffer[2..]);
-                        ushort width = BinaryPrimitives.ReadUInt16BigEndian(buffer[4..]);
-                        ushort height = BinaryPrimitives.ReadUInt16BigEndian(buffer[6..]);
-                        Rectangle rectangle = new Rectangle(x, y, width, height);
+                    if (encodingType is IFrameEncodingType frameEncodingType)
+                    {
+                        _logger.LogDebug("Received frame encoding {name}({id}) for rectangle {rectangle}.", frameEncodingType.Name, frameEncodingType.Id, rectangle);
+                        _state.LastReceivedFrameEncodingType = frameEncodingType;
 
-                        // Read encoding type
-                        int encodingTypeId = BinaryPrimitives.ReadInt32BigEndian(buffer[8..]);
-
-                        IEncodingType encodingType;
-                        if (_lastEncodingTypeId == encodingTypeId)
+                        if (renderTarget != null && targetFramebuffer == null)
                         {
-                            // Skip lookup in case we receive the same encoding type multiple times
-                            encodingType = _lastEncodingType!;
-                        }
-                        else
-                        {
-                            // Lookup encoding type and remember it for next time
-                            encodingType = _lastEncodingType = LookupEncodingType(encodingTypeId);
-                            _lastEncodingTypeId = encodingTypeId;
+                            targetFramebuffer = renderTarget.GrabFramebufferReference(_state.RemoteFramebufferSize, _state.RemoteFramebufferLayout);
+                            if (targetFramebuffer.Size != _state.RemoteFramebufferSize)
+                                throw new RfbProtocolException("Framebuffer reference is not of the requested size.");
                         }
 
-                        if (encodingType is IFrameEncodingType frameEncodingType)
+                        try
                         {
-                            if (_logger.IsEnabled(LogLevel.Trace))
-                                _logger.LogTrace("Reading frame encoding type {encodingType} for rectangle {rectangle}.", frameEncodingType.Name, rectangle);
-
-                            // Lock the target framebuffer, if there is no reference yet
-                            if (renderTarget != null && targetFramebuffer == null)
-                            {
-                                targetFramebuffer = renderTarget.GrabFramebufferReference(_state.RemoteFramebufferSize, _state.RemoteFramebufferLayout);
-                                if (targetFramebuffer.Size != _state.RemoteFramebufferSize)
-                                    throw new RfbProtocolException("Framebuffer reference is not of the requested size.");
-                            }
-
-                            try
-                            {
-                                // Read frame encoding
-                                frameEncodingType.ReadFrameEncoding(transportStream, targetFramebuffer, rectangle, _state.RemoteFramebufferSize, _state.RemoteFramebufferFormat);
-
-                                // Visualize rectangle
-                                if (targetFramebuffer != null && _visualizeRectangles)
-                                    VisualizeRectangle(targetFramebuffer, rectangle, frameEncodingType.VisualizationColor);
-                            }
-                            finally
-                            {
-                                // Release the framebuffer reference if per-rectangle updates are enabled so a new one gets requested for the next rectangle.
-                                if (_lockTargetByRectangle)
-                                {
-                                    targetFramebuffer?.Dispose();
-                                    targetFramebuffer = null;
-                                }
-                            }
+                            frameEncodingType.ReadFrameEncoding(transportStream, targetFramebuffer, rectangle, _state.RemoteFramebufferSize, _state.RemoteFramebufferFormat);
+                            if (targetFramebuffer != null && _visualizeRectangles)
+                                VisualizeRectangle(targetFramebuffer, rectangle, frameEncodingType.VisualizationColor);
                         }
-                        else if (encodingType is IPseudoEncodingType pseudoEncodingType)
+                        finally
                         {
-                            if (_logger.IsEnabled(LogLevel.Trace))
-                                _logger.LogTrace("Reading pseudo encoding type {encodingType} for rectangle {rectangle}.", pseudoEncodingType.Name, rectangle);
-
-                            // Stop after a LastRect encoding
-                            if (encodingType is ILastRectEncodingType)
-                                break;
-
-                            // Ignore the rectangle information and just call the pseudo encoding
-                            pseudoEncodingType.ReadPseudoEncoding(transportStream, rectangle);
+                            if (_lockTargetByRectangle)
+                            {
+                                targetFramebuffer?.Dispose();
+                                targetFramebuffer = null;
+                            }
                         }
                     }
-                }
-                finally
-                {
-                    // Release any remaining framebuffer reference
-                    targetFramebuffer?.Dispose();
-                }
+                    else if (encodingType is IPseudoEncodingType pseudoEncodingType)
+                    {
+                        if (encodingType is ILastRectEncodingType)
+                            break;
 
-                if (_logger.IsEnabled(LogLevel.Debug))
-                {
-                    _stopwatch.Stop();
-                    _logger.LogDebug("Received and rendered/processed {rectangles} rectangles in {milliseconds}ms. Please note that debug builds are way less optimized.",
-                        rectanglesRead, _stopwatch.ElapsedMilliseconds);
+                        pseudoEncodingType.ReadPseudoEncoding(transportStream, rectangle);
+                    }
                 }
             }
+            finally
+            {
+                targetFramebuffer?.Dispose();
+            }
 
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _stopwatch.Stop();
+                _logger.LogDebug("Received and rendered/processed {rectangles} rectangles in {milliseconds}ms. Please note that debug builds are way less optimized.",
+                    rectanglesRead, _stopwatch.ElapsedMilliseconds);
+            }
 
-            // Ensure more framebuffer updates are coming
             RequestNextFramebufferUpdate();
         }
 
@@ -220,7 +187,10 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
         {
             // Will this happen automatically?
             if (_state.ContinuousUpdatesEnabled)
+            {
+                _logger.LogDebug("ContinuousUpdates enabled, skipping explicit framebuffer request.");
                 return;
+            }
 
             Debug.Assert(_context.MessageSender != null, "_context.MessageSender != null");
 
@@ -229,13 +199,15 @@ namespace MarcusW.VncClient.Protocol.Implementation.MessageTypes.Incoming
             // Can we enable continuous updates instead of requesting single updates?
             if (_state.ServerSupportsContinuousUpdates)
             {
+                _logger.LogDebug("Enabling continuous updates (server supports it).");
                 _context.MessageSender.EnqueueMessage(new EnableContinuousUpdatesMessage(true, wholeScreenRectangle));
                 _state.ContinuousUpdatesEnabled = true;
                 return;
             }
 
-            // Request next incremental update
-            _context.MessageSender.EnqueueMessage(new FramebufferUpdateRequestMessage(true, wholeScreenRectangle));
+            _logger.LogDebug("Enqueuing incremental FramebufferUpdateRequest for {rectangle}.", wholeScreenRectangle);
+            // Use centralized throttled request - respects FramebufferUpdateDelay from ConnectParameters
+            _context.MessageSender.EnqueueFramebufferUpdateRequest(wholeScreenRectangle, incremental: true);
         }
 
         private void VisualizeRectangle(IFramebufferReference targetFramebuffer, in Rectangle rectangle, Color color)

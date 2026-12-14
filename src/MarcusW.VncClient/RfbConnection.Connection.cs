@@ -58,12 +58,19 @@ namespace MarcusW.VncClient
                 context.MessageReceiver = ProtocolImplementation.CreateMessageReceiver(context);
                 context.MessageSender = ProtocolImplementation.CreateMessageSender(context);
                 context.MessageSender.EnqueueInitialMessages(cancellationToken);
+                if (Parameters.PostInitializationDelay > TimeSpan.Zero)
+                    await Task.Delay(Parameters.PostInitializationDelay, cancellationToken).ConfigureAwait(false);
                 context.MessageReceiver.StartReceiveLoop();
                 context.MessageSender.StartSendLoop();
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Connecting to VNC-Server on {endpoint} failed: {exception}", Parameters.TransportParameters, ex.Message);
+
+                // If the handshake failed, the cached authentication inputs might be invalid
+                // (e.g. the server password changed), so clear them to re-prompt the user on the next attempt.
+                if (ex is HandshakeFailedException)
+                    _cachingAuthenticationHandler?.Clear();
 
                 // Ensure cleanup on failure
                 context.MessageReceiver?.Dispose();
@@ -89,6 +96,16 @@ namespace MarcusW.VncClient
                 return;
 
             _logger.LogInformation("Closing connection to {endpoint}...", Parameters.TransportParameters);
+
+            if (_activeConnection.MessageReceiver != null)
+                _activeConnection.MessageReceiver.Failed -= BackgroundThreadOnFailed;
+            if (_activeConnection.MessageSender != null)
+                _activeConnection.MessageSender.Failed -= BackgroundThreadOnFailed;
+
+            // Closing the transport first releases blocking network reads. The workers
+            // are then allowed to finish their cancellation normally.
+            _activeConnection.Transport?.Dispose();
+            _activeConnection.Transport = null;
 
             // Stop receiving and sending
             if (_activeConnection.MessageReceiver != null)

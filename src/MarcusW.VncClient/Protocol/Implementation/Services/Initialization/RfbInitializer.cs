@@ -82,23 +82,9 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Initialization
             Size framebufferSize;
             PixelFormat pixelFormat;
             
-            // Check if VeNCrypt security type was used (which requires 3 bytes padding)
-            // Only VeNCrypt requires this padding, not other SSL-based security types like TLS or SecureTunnel
-            bool isVeNCryptAuth = _context.State is Protocol.Implementation.ProtocolState protocolState && 
-                                  protocolState.UsedSecurityType?.Id == (byte)Protocol.SecurityTypes.WellKnownSecurityType.VeNCrypt;
-            
-            if (isVeNCryptAuth)
-            {
-                // 3 bytes padding as per https://vncdotool.readthedocs.io/en/0.8.0/rfbproto.html#setpixelformat
-                // This padding is specific to VeNCrypt authentication
-                framebufferSize = GetFramebufferSize(headerBytes.Span[3..7]);
-                pixelFormat = GetPixelFormat(headerBytes.Span[7..20]);
-            }
-            else
-            {
-                framebufferSize = GetFramebufferSize(headerBytes.Span[..4]);
-                pixelFormat = GetPixelFormat(headerBytes.Span[4..20]);
-            }
+            // ServerInit uses the same fixed header layout regardless of the security type.
+            framebufferSize = GetFramebufferSize(headerBytes.Span[..4]);
+            pixelFormat = GetPixelFormat(headerBytes.Span[4..20]);
             uint desktopNameLength = BinaryPrimitives.ReadUInt32BigEndian(headerBytes.Span[20..24]);
 
             // Read desktop name

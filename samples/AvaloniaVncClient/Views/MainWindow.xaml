@@ -21,7 +21,7 @@
             <StackPanel Orientation="Vertical" Margin="10" Spacing="10">
                 <TextBlock Text="Not connected." IsVisible="{Binding RfbConnection, Converter={x:Static ObjectConverters.IsNull}}" />
                 <StackPanel Orientation="Vertical" Spacing="10" IsVisible="{Binding RfbConnection, Converter={x:Static ObjectConverters.IsNotNull}}">
-                    <TextBlock Foreground="Red" Text="{Binding RfbConnection.InterruptionCause, StringFormat=Error: \{0\}}"
+                    <TextBlock Foreground="Red" Text="{Binding RfbConnection.InterruptionCause.Message, StringFormat=Connection interrupted: \{0\}}"
                                IsVisible="{Binding RfbConnection.InterruptionCause, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="{Binding RfbConnection.ConnectionState, StringFormat=Status: \{0\}}" />
@@ -40,6 +40,8 @@
                         <TextBlock
                             Text="{Binding RfbConnection.ContinuousUpdatesEnabled, StringFormat=Continuous Updates: \{0\}}" />
                     </StackPanel>
+                    <TextBlock
+                        Text="{Binding RfbConnection.LastReceivedFrameEncodingType.Name, StringFormat=Last Frame Encoding: \{0\}}" />
                 </StackPanel>
                 <TextBlock Foreground="Red" TextWrapping="Wrap" IsVisible="{Binding !IsTightAvailable}"
                            Text="The TurboJPEG library is not installed on the current system, therefore the Tight encoding type is unavailable. Please install it and restart the application to get better performance." />
@@ -57,7 +59,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Grid.Row="2" Margin="0,0,0,10" FontWeight="Bold" Text="Used Encoding Types:" />
+                <TextBlock Grid.Row="2" Margin="0,0,0,10" FontWeight="Bold" Text="Supported / Advertised Encoding Types:" />
                 <ListBox Grid.Row="3" ItemsSource="{Binding RfbConnection.UsedEncodingTypes}" BorderThickness="0">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

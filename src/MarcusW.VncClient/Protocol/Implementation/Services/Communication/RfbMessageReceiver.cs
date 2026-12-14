@@ -38,7 +38,14 @@ namespace MarcusW.VncClient.Protocol.Implementation.Services.Communication
             _logger = context.Connection.LoggerFactory.CreateLogger<RfbMessageReceiver>();
 
             // Log failure events from background thread base
-            Failed += (sender, args) => _logger.LogWarning(args.Exception, "Receive loop failed.");
+            // A graceful/remote socket close is an expected trigger for reconnect.
+            Failed += (sender, args) =>
+            {
+                if (args.Exception is UnexpectedEndOfStreamException || args.Exception is System.IO.IOException)
+                    _logger.LogInformation("Receive stream closed; reconnect will be attempted.");
+                else
+                    _logger.LogWarning(args.Exception, "Receive loop failed.");
+            };
         }
 
         /// <inheritdoc />

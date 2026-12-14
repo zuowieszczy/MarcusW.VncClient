@@ -90,6 +90,9 @@ namespace MarcusW.VncClient.Protocol.Implementation
             if (numBytes == 0)
                 return;
 
+            if (numBytes < 0)
+                throw new ArgumentOutOfRangeException(nameof(numBytes), numBytes, "The number of bytes to skip cannot be negative.");
+
             // Rent a buffer
             int bufferSize = numBytes < DefaultBufferSize ? numBytes : DefaultBufferSize;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
